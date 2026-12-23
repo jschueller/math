@@ -144,7 +144,28 @@ BOOST_AUTO_TEST_CASE( test_main )
       "not available at all, or because they are too inaccurate for these tests "
       "to pass.</note>" << std::endl;
 #endif
-   
+
+#ifdef TEST_DOUBLE
+   {
+      // Regression test: gamma_p_inv with a root at (or below) the smallest
+      // normal number must not throw.  For a == 1 and p == min_value the
+      // exact root is min_value itself, but the root finder converges onto
+      // the lower search bound without a sign change (the forward gamma_p
+      // evaluation at the bound rounds to just below p).
+      const double tiny = (std::numeric_limits<double>::min)();
+      double root = 0;
+      BOOST_CHECK_NO_THROW(root = boost::math::gamma_p_inv(1.0, tiny));
+      BOOST_CHECK_CLOSE(root, tiny, 1e-8);
+      BOOST_CHECK_NO_THROW(root = boost::math::gamma_p_inv(1.0, 2 * tiny));
+      BOOST_CHECK_CLOSE(root, 2 * tiny, 1e-8);
+      // Root below the smallest normal number: underflow to zero.
+      BOOST_CHECK_NO_THROW(root = boost::math::gamma_p_inv(0.5, tiny));
+      BOOST_CHECK_EQUAL(root, 0);
+      BOOST_CHECK_NO_THROW(root = boost::math::gamma_p_inv(2.0, tiny));
+      BOOST_CHECK_CLOSE(root, std::sqrt(2 * tiny), 1e-8);
+   }
+#endif
+
 }
 
 

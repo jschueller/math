@@ -114,7 +114,9 @@ BOOST_MATH_GPU_ENABLED T find_inverse_gamma(T a, T p, T q, const Policy& pol, bo
 
    if(a == 1)
    {
-      result = -log(q);
+      // -log(q) loses all precision for tiny p (q rounds to 1), so use
+      // -log1p(-p) there: the exact answer for a == 1 is -log(1 - p).
+      result = (p < T(0.5)) ? -log1p(-p, pol) : -log(q);
       BOOST_MATH_INSTRUMENT_VARIABLE(result);
    }
    else if(a < 1)
@@ -426,10 +428,28 @@ BOOST_MATH_GPU_ENABLED T gamma_p_inv_imp(T a, T p, const Policy& pol)
    // If the result is smaller than the smallest normal number, then the
    // root finder has no root to converge on inside [lower, max], so check
    // for underflow up front.  Only a tiny guess can be this far out, so
-   // the extra evaluation is rarely paid for:
+   // the extra evaluation is rarely paid for.
    //
-   if((guess < sqrt(lower)) && (BOOST_MATH_NAMESPACE::gamma_p(a, lower, pol) >= p))
-      return policies::raise_underflow_error<T>(function, "Expected result known to be non-zero, but is smaller than the smallest available number.", pol);
+   // The comparison is made in log space using the leading term
+   // P(a, x) ~ x^a / Gamma(a + 1): evaluating gamma_p(a, lower, pol) in
+   // floating point rounds to below p at the boundary (for a == 1 it
+   // returns lower * (1 - epsilon)), which would send a root exactly at
+   // lower to the root finder, where it converges onto the endpoint
+   // without a sign change and raises an evaluation error.  When the
+   // estimated root is at or just above lower and the O(a*x) correction
+   // to the leading term is negligible, the estimate itself is returned
+   // directly (its log-space evaluation error is then far below one
+   // subnormal ulp of the result in absolute terms).
+   //
+   if (guess < sqrt(lower))
+   {
+      const T log_root = (log(p) + BOOST_MATH_NAMESPACE::lgamma(a + 1, pol)) / a;
+      if (log_root < log(lower))
+         return policies::raise_underflow_error<T>(function, "Expected result known to be non-zero, but is smaller than the smallest available number.", pol);
+      const T root = exp(log_root);
+      if ((root <= 2 * lower) && (a * root <= tools::epsilon<T>()))
+         return root;
+   }
    BOOST_MATH_INSTRUMENT_VARIABLE(guess);
    //
    // Work out how many digits to converge to, normally this is
